@@ -6,7 +6,7 @@ from scipy.special import logsumexp, softmax
 from torch import nn
 from torch.nn import functional as F
 
-from .common import A, categories, unit
+from .common import artifact_root, categories, unit
 
 
 class Spatial(nn.Module):
@@ -27,7 +27,12 @@ class Spatial(nn.Module):
 
 def load_loc():
     net = Spatial().cuda().eval()
-    net.load_state_dict(torch.load(A / "spatial.pt", weights_only=True))
+    net.load_state_dict(
+        torch.load(
+            artifact_root("recognition") / "stage1_v2/artifacts/spatial.pt",
+            weights_only=True,
+        )
+    )
     return net
 
 

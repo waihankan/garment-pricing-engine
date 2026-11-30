@@ -1,6 +1,7 @@
 """Image loading and frozen 384px recognition encoder."""
 
 import io
+import os
 import threading
 import zipfile
 from pathlib import Path
@@ -11,7 +12,7 @@ from PIL import Image
 from scipy.ndimage import label
 from transformers import SiglipVisionModel
 
-from .common import ROOT, V
+from .common import artifact_root
 
 _state = threading.local()
 torch.backends.cuda.matmul.allow_tf32 = False
@@ -21,14 +22,22 @@ torch.backends.cudnn.allow_tf32 = False
 def archive_image(member):
     if not hasattr(_state, "archive"):
         _state.archive = zipfile.ZipFile(
-            open(ROOT / "export/images.zip", "rb", buffering=65536)
+            open(
+                Path(os.environ["GARMENT_STUDY"]) / "export/images.zip",
+                "rb",
+                buffering=65536,
+            )
         )
     with Image.open(io.BytesIO(_state.archive.read(member))) as image:
         return image.convert("RGB")
 
 
 def load_image(path):
-    if not Path(path).is_file() and str(path).startswith(("original/", "masked/")):
+    if (
+        os.environ.get("GARMENT_STUDY")
+        and not Path(path).is_file()
+        and str(path).startswith(("original/", "masked/"))
+    ):
         return archive_image(str(path))
     with Image.open(path) as image:
         return image.convert("RGB")
@@ -39,7 +48,7 @@ class Encoder:
         torch.use_deterministic_algorithms(True)
         self.model = (
             SiglipVisionModel.from_pretrained(
-                V / "siglip",
+                artifact_root("recognition") / "stage1_v2/siglip",
                 local_files_only=True,
                 attn_implementation="sdpa",
                 torch_dtype=torch.float16,

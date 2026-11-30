@@ -2,13 +2,47 @@
 
 import json
 import os
+from functools import lru_cache
+from huggingface_hub import snapshot_download
 from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(os.environ.get("GARMENT_STUDY", "artifacts")).expanduser()
-V = ROOT / "stage1_v2"
-A = V / "artifacts"
+DEFAULT_HF_REPO = "waihan/garment-pricing-artifacts"
+DEFAULT_HF_REVISION = "ecc09e1ad7415ecfde3f2f51c77e5ce9c3e8b92e"
+_FILES = {
+    "valuation": ["frozen/*", "output/price_lock.json"],
+    "recognition": ["stage1_v2/*"],
+    "positioning": [
+        "model/*",
+        "output/position.npz",
+        "output/localizer.npz",
+        "output/stage3_lock.json",
+    ],
+}
+
+
+@lru_cache
+def _snapshot(repo: str, component: str) -> Path:
+    return Path(
+        snapshot_download(
+            repo_id=repo,
+            repo_type="model",
+            revision=DEFAULT_HF_REVISION if repo == DEFAULT_HF_REPO else None,
+            allow_patterns=_FILES[component],
+        )
+    )
+
+
+def artifact_root(component: str) -> Path:
+    local = os.environ.get("GARMENT_STUDY")
+    if local:
+        return Path(local).expanduser()
+    return _snapshot(
+        os.environ.get("GARMENT_STUDY_HF_REPO") or DEFAULT_HF_REPO, component
+    )
+
+
 CATEGORIES = ["dress", "jacket", "pants", "shirt", "shorts"]
 LEVELS = np.array([0.1, 0.25, 0.5, 0.75, 0.9])
 
@@ -21,8 +55,10 @@ def require_file(path: Path) -> Path:
     return path
 
 
-def read_json(name: str) -> dict:
-    return json.loads(require_file(ROOT / "output" / name).read_text())
+def read_json(name: str, component: str = "valuation") -> dict:
+    return json.loads(
+        require_file(artifact_root(component) / "output" / name).read_text()
+    )
 
 
 def unit(x):

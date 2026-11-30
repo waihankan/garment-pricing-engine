@@ -76,3 +76,32 @@ def test_frozen_visual_api(tmp_path):
     assert result["recognition"] == brand
     assert result["quantiles"] == api.predict_price_quantiles(brand, "jacket")
     assert result["predicted_usd"] > 0
+
+
+def test_artifact_resolution(monkeypatch, tmp_path):
+    from study import common
+
+    calls = []
+
+    def download(**kwargs):
+        calls.append(kwargs)
+        return str(tmp_path)
+
+    monkeypatch.setattr(common, "snapshot_download", download)
+    monkeypatch.delenv("GARMENT_STUDY", raising=False)
+    monkeypatch.delenv("GARMENT_STUDY_HF_REPO", raising=False)
+    common._snapshot.cache_clear()
+    try:
+        assert common.artifact_root("valuation") == tmp_path
+        assert calls[0]["repo_id"] == common.DEFAULT_HF_REPO
+        assert calls[0]["revision"] == common.DEFAULT_HF_REVISION
+        assert calls[0]["allow_patterns"] == ["frozen/*", "output/price_lock.json"]
+        monkeypatch.setenv("GARMENT_STUDY_HF_REPO", "example/alternate")
+        common.artifact_root("recognition")
+        assert calls[-1]["revision"] is None
+        assert calls[-1]["repo_id"] == "example/alternate"
+        monkeypatch.setenv("GARMENT_STUDY", str(tmp_path))
+        assert common.artifact_root("positioning") == tmp_path
+        assert len(calls) == 2
+    finally:
+        common._snapshot.cache_clear()

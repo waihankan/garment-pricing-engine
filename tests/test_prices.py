@@ -35,7 +35,7 @@ class PriceTests(unittest.TestCase):
                     "reviewed_house": [True],
                 }
             ).to_csv(frozen / "brand_families.csv", index=False)
-            with patch.object(prices, "ROOT", root):
+            with patch.object(prices, "artifact_root", return_value=root):
                 engine = prices.PriceEngine("E1", 4)
         cls.enterClassContext(patch.object(prices, "_engine", return_value=engine))
 

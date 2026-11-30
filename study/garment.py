@@ -4,7 +4,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from study.common import ROOT, categories, read_json, unit
+from study.common import artifact_root, categories, read_json, unit
 from study.prices import _engine, predict_price_quantiles
 
 from .brand import predict_brand
@@ -14,13 +14,13 @@ from .visual import load_image
 
 @lru_cache(maxsize=1)
 def positioning():
-    with np.load(ROOT / "output/position.npz") as checkpoint:
+    with np.load(artifact_root("positioning") / "output/position.npz") as checkpoint:
         return (
             Encoder(),
             Localizer(),
             checkpoint["weight"],
             float(checkpoint["intercept"]),
-            read_json("stage3_lock.json")["policy"],
+            read_json("stage3_lock.json", "positioning")["policy"],
         )
 
 

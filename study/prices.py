@@ -6,7 +6,7 @@ from typing import Mapping, TypedDict
 import numpy as np
 import pandas as pd
 
-from .common import CATEGORIES, LEVELS, ROOT, read_json
+from .common import CATEGORIES, LEVELS, artifact_root, read_json
 
 
 def groups(df, fields):
@@ -15,13 +15,19 @@ def groups(df, fields):
 
 class PriceEngine:
     def __init__(self, pool, shrinkage, genealogy=True):
+        root = artifact_root("valuation")
         pools = ["E1"] if pool == "E1" else ["E1", "E2"]
         d = pd.concat(
-            [pd.read_parquet(ROOT / "frozen" / (p + ".parquet")) for p in pools],
+            [
+                pd.read_parquet(
+                    root / "frozen" / (p + ".parquet"),
+                    columns=["brand", "category", "full_retail_usd"],
+                )
+                for p in pools
+            ],
             ignore_index=True,
         )
-        assert not d.duplicated(["site", "id"]).any()
-        m = pd.read_csv(ROOT / "frozen/brand_families.csv", keep_default_na=False)
+        m = pd.read_csv(root / "frozen/brand_families.csv", keep_default_na=False)
         self.parents = dict(
             zip(
                 m.loc[m.reviewed_house, "canonical_brand"],

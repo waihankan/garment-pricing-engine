@@ -1,5 +1,6 @@
 """Strictly single-photo candidate inference against an immutable labeled training gallery."""
 
+import hashlib
 import json
 from functools import lru_cache
 
@@ -7,24 +8,35 @@ import joblib
 import numpy as np
 import torch
 
-from .common import A
+from .common import artifact_root
 from .scorer import Cosine, Index, load_loc, make_vectors, predict
 from .visual import Encoder, crop_box, load_image
 
 
 class Detective:
     def __init__(self):
-        spec = json.loads((A / "candidate.json").read_text())
+        directory = artifact_root("recognition") / "stage1_v2/artifacts"
+        spec = json.loads((directory / "candidate.json").read_text())
         self.spec = spec
-        self.val = json.loads((A / "validation.json").read_text())
+        self.val = json.loads((directory / "validation.json").read_text())
         self.enc = Encoder()
         self.loc = load_loc()
-        self.gate = joblib.load(A / "gate.joblib")
-        with np.load(A / "train_gallery.npz") as g:
+        gate_path = directory / "gate.joblib"
+        with gate_path.open("rb") as stream:
+            if (
+                hashlib.file_digest(stream, "sha256").hexdigest()
+                != "252e59334792390d1b6183e3adebdfbefabc929c8a4e047544ac261d2d843d8d"
+            ):
+                raise ValueError("Unexpected recognition calibrator checksum")
+            stream.seek(0)
+            self.gate = joblib.load(stream)
+        with np.load(directory / "train_gallery.npz") as g:
             head = Cosine(
                 g["full"].shape[1] + g["crop"].shape[1] + 5, len(spec["classes"])
             ).cuda()
-            head.load_state_dict(torch.load(A / spec["head"], weights_only=True))
+            head.load_state_dict(
+                torch.load(directory / spec["head"], weights_only=True)
+            )
             head.eval()
             self.index = Index(head, g["full"], g["crop"], g["y"], pen=g["pen"])
 

@@ -6,7 +6,7 @@ from PIL import Image
 from scipy.ndimage import label
 from transformers import SiglipVisionModel
 
-from .common import ROOT
+from .common import artifact_root
 
 
 def resize(im):
@@ -19,7 +19,9 @@ class Encoder:
         torch.use_deterministic_algorithms(True)
         self.net = (
             SiglipVisionModel.from_pretrained(
-                ROOT / "model", local_files_only=True, attn_implementation="eager"
+                artifact_root("positioning") / "model",
+                local_files_only=True,
+                attn_implementation="eager",
             )
             .eval()
             .to(device="cuda", dtype=torch.float16)
@@ -37,7 +39,7 @@ class Encoder:
 
 class Localizer:
     def __init__(self):
-        weights = np.load(ROOT / "output/localizer.npz")
+        weights = np.load(artifact_root("positioning") / "output/localizer.npz")
         self.w, self.b = weights["w"], weights["b"]
 
     def regions(self, patch):

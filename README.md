@@ -4,13 +4,24 @@ Estimate a garment’s brand and full-retail price from one front-view photo and
 
 ## Use the API
 
-Use Python 3.11 and a CUDA-enabled GPU for photo inference. Install the pinned requirements and set the artifact location **before importing** the API.
+Clone the private code repository with a GitHub account that has access. The runtime artifacts are public. The API downloads and caches the component you call, pinned to the [published study revision](https://huggingface.co/waihan/garment-pricing-artifacts/tree/ecc09e1ad7415ecfde3f2f51c77e5ce9c3e8b92e). No Hugging Face login or environment variables are needed.
+
+### Try valuation on CPU
 
 ```bash
-python -m pip install -r requirements.txt
-export GARMENT_STUDY=../private-study-artifacts
-python -m pytest -q
+git clone https://github.com/waihankan/garment-pricing-engine.git
+cd garment-pricing-engine
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install numpy==2.4.6 pandas==3.1.1 pyarrow==26.0.1 huggingface_hub==0.36.2
+python -c 'from inference_api import predict_price_quantiles as price; print(round(price("unknown", "jacket")["usd"]["p50"], 2))'
 ```
+
+Expected output is **1201.77** USD. The first valuation call downloads about 1.30 MB.
+
+### Run single-photo inference
+
+On a CUDA-capable Linux machine, use the same checkout and Python environment, run `python -m pip install -r requirements.txt`, and supply your own front-view photo. A first end-to-end call downloads about 2.58 GB across the three components.
 
 ```python
 from inference_api import predict_brand, predict_garment, predict_price_quantiles
@@ -32,7 +43,7 @@ Categories are `jacket`, `shirt`, `pants`, `shorts` and `dress`. Quantiles are p
 
 ## External artifacts
 
-Point `GARMENT_STUDY` to the root of the trusted frozen study bundle. The relative layout below lists what each entry point adds.
+For offline use, set `GARMENT_STUDY` to the extracted bundle directory. This takes precedence over all downloads. To select a different Hub repository, set `GARMENT_STUDY_HF_REPO` to its owner/name. The relative layout below lists what each entry point adds.
 
 | Entry point | Required files beneath the artifact root |
 |---|---|

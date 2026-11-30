@@ -3,14 +3,16 @@
 import os
 from pathlib import Path
 
-from study.common import A, require_file
+from study.common import artifact_root, require_file
 from study.prices import predict_price_quantiles
 
 __all__ = ["predict_price_quantiles", "predict_brand", "predict_garment"]
 
 
 def _prepare_vision() -> None:
-    require_file(A / "candidate.json")
+    require_file(
+        artifact_root("recognition") / "stage1_v2/artifacts" / "candidate.json"
+    )
     os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 
