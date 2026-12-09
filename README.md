@@ -15,7 +15,7 @@ python -m pip install numpy==2.4.6 huggingface_hub==0.36.2
 python -c 'from garment_upgrade import predict_price_quantiles as price; print(price("unknown", "jacket")["usd"])'
 ```
 
-The first call downloads its catalog from Hugging Face and caches it. Photo inference also requires a BF16-capable CUDA GPU, a driver compatible with CUDA 12.6, and the full dependencies. Install them with `python -m pip install -r requirements.txt`. Downloads use pinned public revisions and work without account credentials. [Weights and price tables](https://huggingface.co/waihan/garment-pricing-artifacts/tree/2846663f04138c82b4a343412ff3aaded8f86ff3)
+The first call downloads its catalog from Hugging Face and caches it. Photo inference also requires a BF16-capable Ampere, Ada, or Hopper GPU, a driver compatible with CUDA 12.6, and the full dependencies. The pinned PyTorch build supports these architectures. Blackwell requires a newer CUDA build and has not been verified. Install them with `python -m pip install -r requirements.txt`. Downloads use pinned public revisions and work without account credentials. [Weights and price tables](https://huggingface.co/waihan/garment-pricing-artifacts/tree/2846663f04138c82b4a343412ff3aaded8f86ff3)
 
 ```python
 from garment_upgrade import predict_brand, predict_garment, predict_price_quantiles
