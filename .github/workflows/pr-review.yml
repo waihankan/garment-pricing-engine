@@ -1,0 +1,172 @@
+name: PR Reviewer Bot
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Deterministic PR review summary
+    runs-on: ubuntu-24.04
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Checkout PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Analyze PR and post/update summary comment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          MARKER = "<!-- pr-reviewer-bot:summary -->"
+          repo = os.environ["REPO"]
+          pr_number = os.environ["PR_NUMBER"]
+          head_sha = os.environ["HEAD_SHA"]
+
+          def gh_api(path, method="GET", payload=None):
+              cmd = ["gh", "api", "-X", method, path]
+              stdin_data = None
+              if payload is not None:
+                  cmd.extend(["--input", "-"])
+                  stdin_data = json.dumps(payload)
+              res = subprocess.run(cmd, input=stdin_data, text=True, capture_output=True, check=True)
+              return json.loads(res.stdout) if res.stdout.strip() else None
+
+          files = gh_api(f"repos/{repo}/pulls/{pr_number}/files?per_page=100") or []
+          total_files = len(files)
+          additions = sum(f.get("additions", 0) for f in files)
+          deletions = sum(f.get("deletions", 0) for f in files)
+          changed_lines = additions + deletions
+
+          sensitive_patterns = (
+              ".github/workflows/",
+              ".github/dependabot.yml",
+              "requirements.txt",
+              "pyproject.toml",
+              "uv.lock",
+              "deploy/",
+              ".githooks/",
+          )
+          sensitive_hits = []
+          src_changed = False
+          tests_changed = False
+          workflow_findings = []
+          diff_findings = []
+
+          secret_regexes = [
+              ("GitHub token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{20,}\b")),
+              ("GitHub fine-grained PAT", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
+              ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+              ("Private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+              ("OpenAI-style key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
+          ]
+          debug_regex = re.compile(r"\b(?:breakpoint\(\)|pdb\.set_trace\(\))")
+          uses_re = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
+          sha_pin_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+          runs_on_latest_re = re.compile(r"^\s*runs-on:\s*['\"]?ubuntu-latest['\"]?(?:\s|$)", re.MULTILINE)
+
+          for f in files:
+              name = f["filename"]
+              if any(name.startswith(p) or name == p for p in sensitive_patterns):
+                  sensitive_hits.append(name)
+              if name.startswith("tests/"):
+                  tests_changed = True
+              elif name.endswith(".py"):
+                  src_changed = True
+
+              if name.startswith(".github/workflows/") and name.endswith((".yml", ".yaml")):
+                  p = Path(name)
+                  if p.is_file():
+                      content = p.read_text(encoding="utf-8", errors="replace")
+                      if "permissions:" not in content:
+                          workflow_findings.append(f"`{name}`: missing explicit `permissions:` block")
+                      if runs_on_latest_re.search(content):
+                          workflow_findings.append(f"`{name}`: uses `ubuntu-latest` instead of a pinned runner")
+                      for lineno, line in enumerate(content.splitlines(), 1):
+                          m = uses_re.match(line)
+                          if m:
+                              ref = m.group(1).strip("'\"")
+                              if not ref.startswith("./") and not sha_pin_re.match(ref):
+                                  workflow_findings.append(f"`{name}:{lineno}`: unpinned action `{ref}`")
+
+              patch = f.get("patch") or ""
+              is_bot_workflow = name == ".github/workflows/pr-review.yml"
+              for line in patch.splitlines():
+                  if not line.startswith("+") or line.startswith("+++"):
+                      continue
+                  added = line[1:]
+                  if not is_bot_workflow:
+                      for label, rx in secret_regexes:
+                          if rx.search(added):
+                              diff_findings.append(f"`{name}`: potential {label} in added lines")
+                      if name.endswith(".py") and debug_regex.search(added):
+                          diff_findings.append(f"`{name}`: debug breakpoint left in Python diff")
+
+          warnings = []
+          if changed_lines > 600:
+              warnings.append(f"Large diff ({changed_lines} lines changed across {total_files} files) — consider splitting if possible.")
+          if src_changed and not tests_changed:
+              warnings.append("Python source files changed without test updates in `tests/`.")
+          warnings.extend(workflow_findings)
+          warnings.extend(diff_findings)
+
+          status_badge = "PASS" if not (workflow_findings or diff_findings) else "ATTENTION"
+
+          lines = [
+              MARKER,
+              f"## Automated PR Review Summary — **{status_badge}**",
+              "",
+              f"- **Commit reviewed:** `{head_sha[:12]}`",
+              f"- **Diff footprint:** `{total_files}` file(s), `+{additions}` / `-{deletions}` lines",
+              "",
+              "| Check | Status | Details |",
+              "| --- | --- | --- |",
+              f"| Workflow supply-chain hardening | {'PASS' if not workflow_findings else 'WARN'} | {len(workflow_findings)} finding(s) |",
+              f"| Diff secret & debug scan | {'PASS' if not diff_findings else 'WARN'} | {len(diff_findings)} finding(s) |",
+              f"| Sensitive / infra paths touched | {'INFO' if sensitive_hits else 'NONE'} | {', '.join(f'`{x}`' for x in sensitive_hits) if sensitive_hits else 'None'} |",
+              f"| Test coverage signal | {'OK' if (not src_changed or tests_changed) else 'NOTE'} | {'Tests updated' if tests_changed else ('No Python source changes' if not src_changed else 'Source changed without test changes')} |",
+          ]
+
+          if warnings:
+              lines.append("")
+              lines.append("### Findings & Notes")
+              for w in warnings:
+                  lines.append(f"- {w}")
+          else:
+              lines.append("")
+              lines.append("All deterministic checks passed with no warnings.")
+
+          body = "\n".join(lines)
+
+          comments = gh_api(f"repos/{repo}/issues/{pr_number}/comments?per_page=100") or []
+          existing = next((c for c in comments if MARKER in (c.get("body") or "")), None)
+          if existing:
+              gh_api(f"repos/{repo}/issues/comments/{existing['id']}", method="PATCH", payload={"body": body})
+              print(f"Updated PR review comment #{existing['id']}")
+          else:
+              created = gh_api(f"repos/{repo}/issues/{pr_number}/comments", method="POST", payload={"body": body})
+              print(f"Created PR review comment #{created['id']}")
+          PY
