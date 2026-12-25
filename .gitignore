@@ -19,3 +19,10 @@
 !/garment_upgrade/*.py
 !/docs/BRAND_TEST.md
 !/docs/PRICING_UPGRADES.md
+!/check.sh
+!/.githooks/
+!/.githooks/pre-commit
+!/.github/
+!/.github/dependabot.yml
+!/.github/workflows/
+!/.github/workflows/*.yml

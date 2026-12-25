@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Enable with: git config core.hooksPath .githooks
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [ -z "$staged_files" ]; then
+  exit 0
+fi
+
+# Block sensitive filenames from being committed
+while IFS= read -r file; do
+  case "$file" in
+    .env|.env.*|*.pem|*.key|*.p12|*.pfx)
+      echo "ERROR: refusing to commit sensitive file: $file" >&2
+      exit 1
+      ;;
+  esac
+done <<< "$staged_files"
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact=100 --no-banner
+fi
+
+# Lint staged GitHub Actions workflows
+mapfile -t staged_workflows < <(printf '%s\n' "$staged_files" | grep -E '^\.github/workflows/.*\.ya?ml$' || true)
+if [ "${#staged_workflows[@]}" -gt 0 ] && command -v actionlint >/dev/null 2>&1; then
+  actionlint "${staged_workflows[@]}"
+fi
+
+# Syntax + lint check staged Python files
+mapfile -t staged_py < <(printf '%s\n' "$staged_files" | grep -E '\.py$' || true)
+if [ "${#staged_py[@]}" -gt 0 ]; then
+  python3 -m py_compile "${staged_py[@]}"
+  if command -v ruff >/dev/null 2>&1; then
+    ruff check --isolated --select E4,E7,E9,F --ignore E731,E741 "${staged_py[@]}"
+  fi
+fi
