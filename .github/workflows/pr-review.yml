@@ -86,6 +86,7 @@ jobs:
           debug_regex = re.compile(r"\b(?:breakpoint\(\)|pdb\.set_trace\(\))")
           uses_re = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
           sha_pin_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+          runs_on_latest_re = re.compile(r"^\s*runs-on:\s*['\"]?ubuntu-latest['\"]?(?:\s|$)", re.MULTILINE)
 
           for f in files:
               name = f["filename"]
@@ -102,7 +103,7 @@ jobs:
                       content = p.read_text(encoding="utf-8", errors="replace")
                       if "permissions:" not in content:
                           workflow_findings.append(f"`{name}`: missing explicit `permissions:` block")
-                      if "ubuntu-latest" in content:
+                      if runs_on_latest_re.search(content):
                           workflow_findings.append(f"`{name}`: uses `ubuntu-latest` instead of a pinned runner")
                       for lineno, line in enumerate(content.splitlines(), 1):
                           m = uses_re.match(line)
